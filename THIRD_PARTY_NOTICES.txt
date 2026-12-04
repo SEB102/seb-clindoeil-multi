@@ -1,0 +1,13 @@
+Tone.js 15.1.22
+Copyright (c) 2014-2020 Yotam Mann
+License: MIT
+Source: https://github.com/Tonejs/Tone.js
+
+Salamander Grand Piano V3 samples
+Author: Alexander Holm
+License: Creative Commons Attribution 3.0 Unported (CC BY 3.0)
+Source: https://github.com/sfzinstruments/SalamanderGrandPiano
+License: https://creativecommons.org/licenses/by/3.0/
+
+The MP3 versions included here are distributed by the Tone.js audio project:
+https://github.com/Tonejs/audio

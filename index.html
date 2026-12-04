@@ -1,0 +1,754 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SEB-CLINDOEIL-MULTI</title>
+<style>
+  :root { --bg:#0e0f12; --fg:#e8e8ea; --mut:#8b8d96; --acc:#00e5ff; --card:#181a20; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.4 -apple-system,system-ui,sans-serif; padding:16px 16px 90px; display:flex; flex-direction:column; align-items:center; min-height:100vh; }
+  h1 { font-size:18px; margin:0 0 12px; letter-spacing:.08em; text-align:center; }
+  button, select, input[type=number], textarea { background:#262932; color:var(--fg); border:1px solid #363a46; border-radius:8px; padding:7px 9px; font:inherit; }
+  button, select { cursor:pointer; }
+  select, input[type=number], textarea { width:100%; }
+  textarea { resize:vertical; }
+  .row { display:flex; flex-direction:column; gap:4px; }
+  .row span { display:flex; justify-content:space-between; color:var(--mut); font-size:13px; }
+  .duo { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  input[type=range] { width:100%; accent-color:var(--acc); }
+  .bar { height:8px; background:#262932; border-radius:4px; position:relative; overflow:hidden; }
+  .bar i { position:absolute; left:0; top:0; bottom:0; width:0; background:var(--acc); }
+  .glob { width:100%; max-width:1200px; background:var(--card); border-radius:10px; padding:14px; display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; align-items:start; margin-bottom:16px; }
+  .glob .wide { grid-column:1/-1; }
+  .cells { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+  .cell { padding:6px 10px; border-radius:8px; background:#262932; border:1px solid #363a46; cursor:pointer; user-select:none; }
+  .cell.on { background:var(--acc); color:#001317; border-color:var(--acc); font-weight:600; }
+  .cell.bad { border-color:#c0392b; color:#e57368; cursor:default; }
+  #status { color:var(--mut); font-size:13px; min-height:1.4em; }
+  .players { width:100%; max-width:1200px; display:grid; grid-template-columns:repeat(auto-fill,minmax(290px,1fr)); gap:12px; }
+  .pl { background:var(--card); border-radius:10px; padding:12px; display:flex; flex-direction:column; gap:10px; border:2px solid transparent; }
+  .pl.on { border-color:#2a3b44; }
+  .plh { display:flex; justify-content:space-between; align-items:center; }
+  .plh label { display:flex; gap:8px; align-items:center; cursor:pointer; font-weight:600; }
+  .plh .st { color:var(--mut); font-size:12px; }
+  canvas { display:block; width:100%; height:auto; border-radius:10px; background:#14161c; }
+  .chk { display:flex; gap:8px; align-items:center; color:var(--mut); font-size:13px; }
+  #pause { position:fixed; right:14px; bottom:14px; z-index:7; padding:8px 14px; background:rgba(0,0,0,.55); color:#fff; border-color:rgba(255,255,255,.35); opacity:.8; }
+  #pause:hover, #pause.on { opacity:1; }
+  #pause.on { background:var(--acc); color:#001317; border-color:var(--acc); font-weight:600; }
+  footer { margin-top:24px; color:var(--mut); font-size:12px; text-align:center; max-width:900px; }
+  footer a { color:#a9b6ff; text-decoration:underline; text-underline-offset:3px; }
+</style>
+</head>
+<body>
+<h1>SEB-CLINDOEIL-MULTI</h1>
+<div class="glob">
+  <div class="wide" id="status"></div>
+  <label class="chk wide"><input type="checkbox" id="ambient"> Caméra d'ambiance : une seule caméra pour tous les joueurs actifs (l'image est partagée en bandes, de gauche à droite, une par joueur actif)</label>
+  <div class="row" id="ambModeRow" hidden><span>Mode</span><select id="ambmode"><option value="track" selected>Suivi des personnes (corps entier) : on désigne chaque joueur d'un clic</option><option value="bands">Zones : une bande de l'image par joueur</option></select></div>
+  <div class="row" id="acamRow" hidden><span>Caméra d'ambiance</span><select id="acam"></select></div>
+  <div class="row"><span>Sortie</span><select id="out"><option value="midi">MIDI (Live, GarageBand…)</option><option value="osc">OSC</option><option value="audio" selected>Audio (piano)</option></select></div>
+  <div class="row" id="mportRow"><span>Port MIDI <b id="mportS"></b></span><select id="mport"></select></div>
+  <div class="row" id="mkindRow"><span>Type de message</span><select id="mkind"><option value="note" selected>Note</option><option value="cc">Contrôleur (CC)</option></select></div>
+  <div class="row" id="mnRow"><span>Numéro de contrôleur</span><input type="number" id="mn" value="1" min="0" max="127"></div>
+  <div class="row" id="volRow"><span>Volume <b id="volV">0.30</b></span><input type="range" id="vol" min="0" max="1" step="0.01" value="0.3"></div>
+    <div class="row" id="revRow"><span>Réverbe <b id="revV">25 %</b></span><input type="range" id="rev" min="0" max="1" step="0.01" value="0.25" title="Quantité de réverbération (0 = aucune)"></div>
+  <div class="row"><span>Flux <b id="flowV">200 ms</b></span><input type="range" id="flow" min="0" max="1000" step="10" value="200" title="Délai minimal entre deux messages (ms)"></div>
+  <div class="row" id="connRow"><span>Connexion <b id="wsS">…</b></span></div>
+  <div id="oscOpts" class="wide" hidden>
+    <div class="duo">
+      <div class="row"><span>Adresse IP</span><input type="text" id="oHost" value="127.0.0.1" style="background:#262932;color:inherit;border:1px solid #363a46;border-radius:8px;padding:7px 9px"></div>
+      <div class="row"><span>Port</span><input type="number" id="oPort" value="7400" min="1" max="65535"></div>
+    </div>
+    <div class="row" style="margin-top:8px"><span>Adresse OSC (le joueur n s'ajoute : /clindoeil/1, /2…)</span><input type="text" id="oAddr" value="/clindoeil" style="background:#262932;color:inherit;border:1px solid #363a46;border-radius:8px;padding:7px 9px;width:100%"></div>
+  </div>
+  <div class="wide">
+    <div class="row"><span>Grille d'accords (commune aux joueurs en mode « Accords »)</span><textarea id="grid" rows="2" spellcheck="false">C Am7 Dm7 G7</textarea></div>
+    <div id="cells" class="cells"></div>
+    <div class="chk" style="margin-top:6px">Changement d'accord : barre d'espace, toucher l'écran, clic sur un accord, ou regard d'un joueur (réglage par joueur).</div>
+  </div>
+</div>
+<div class="glob" id="ambBox" hidden style="justify-items:center"><div class="chk" id="ambHint"></div><canvas id="amb" width="640" height="480" style="max-width:640px;cursor:crosshair"></canvas><video id="avd" playsinline muted style="display:none"></video></div>
+<div class="players" id="players"></div>
+<button id="pause" type="button" title="Suspendre / reprendre l'envoi des notes et des valeurs">⏸ Pause</button>
+<footer>
+  SEB-CLINDOEIL-MULTI · Sébastien Gay · Décembre 2026 · <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener">Licence CC BY-NC 4.0</a><br>
+  Piano : <a href="https://github.com/sfzinstruments/SalamanderGrandPiano" target="_blank" rel="noopener">Salamander Grand Piano</a> par Alexander Holm (<a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>) · Détection : <a href="https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker" target="_blank" rel="noopener">MediaPipe Hand Landmarker</a> et <a href="https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker" target="_blank" rel="noopener">MediaPipe Face Landmarker</a> par Google (<a href="https://www.apache.org/licenses/LICENSE-2.0" target="_blank" rel="noopener">Apache 2.0</a>)
+</footer>
+
+<template id="tpl">
+  <div class="pl">
+    <div class="plh"><label><input type="checkbox" class="act"> <span class="nm"></span></label><span class="st">inactif</span></div>
+    <video class="vd" playsinline muted style="display:none"></video>
+    <canvas width="320" height="240"></canvas>
+    <label class="chk showcamRow"><input type="checkbox" class="showcam"> Image caméra</label>
+    <div class="row camRow"><span>Caméra</span><select class="cam"><option value="">Caméra par défaut</option></select></div>
+    <div class="row"><span>Élément mobile</span><select class="src"><option value="eyes">Yeux (ouverture)</option><option value="head">Tête</option><option value="lhand">Main gauche</option><option value="rhand">Main droite</option></select></div>
+    <div class="row axisRow" hidden><span>Mouvement</span><select class="axis"><option value="v">Haut / bas</option><option value="h">Gauche / droite</option></select></div>
+    <div class="row ampRow" hidden><span>Sensibilité <b class="ampV">1,0×</b></span><input type="range" class="amp" min="0.5" max="2.5" step="0.1" value="1"></div>
+    <button type="button" class="recenter" hidden>⌖ Recentrer la tête</button>
+    <button type="button" class="assign" hidden>◎ Désigner dans l'aperçu</button>
+    <div class="row"><span>Jeu</span><select class="play"><option value="chords" selected>Accords (grille)</option><option value="scale">Gamme</option></select></div>
+    <div class="chordOpts">
+      <div class="row"><span>Registre</span><select class="reg"><option value="0">Basse (octave 2, doublée à l'octave 1)</option><option value="1">Médium (octave 3)</option><option value="2">Aigu (octave 4)</option></select></div>
+      <div class="row" style="margin-top:8px"><span>Étendue</span><select class="oct"><option value="1">1 octave</option><option value="2" selected>2 octaves</option></select></div>
+      <div class="row" style="margin-top:8px"><span>Le regard change l'accord</span><select class="cg"><option value="off" selected>Non</option><option value="right">Regard à droite</option><option value="left">Regard à gauche</option></select></div>
+    </div>
+    <div class="scaleOpts" hidden>
+      <div class="row"><span>Gamme</span><select class="mscale"><option value="chrom">Chromatique</option><option value="M" selected>Majeur</option><option value="mh">min. harm.</option><option value="Penta">Pentatonique majeure</option><option value="PentaMin">Pentatonique mineure</option><option value="Myx">Mixolydien</option><option value="Dor">Dorien</option></select></div>
+      <div class="row" style="margin-top:8px"><span>Fondamentale</span><select class="mroot"></select></div>
+      <div class="row" style="margin-top:8px"><span>Note mini</span><div class="duo"><select class="mminN"></select><select class="mminO"></select></div></div>
+      <div class="row" style="margin-top:8px"><span>Note maxi</span><div class="duo"><select class="mmaxN"></select><select class="mmaxO"></select></div></div>
+    </div>
+    <div class="row chRow" hidden><span>Canal MIDI</span><input type="number" class="ch" min="1" max="16"></div>
+    <div class="row"><span>Valeur <b class="val">–</b></span><div class="bar"><i class="barV"></i></div></div>
+  </div>
+</template>
+
+<script src="Tone.js"></script>
+<script src="clindoeil-core.js"></script>
+<script type="module">
+import { FaceLandmarker, HandLandmarker, PoseLandmarker, FilesetResolver } from "./vision_bundle.mjs";
+const { blinkScore, gazeScores } = Clindoeil;
+const $ = id => document.getElementById(id);
+const status = t => $('status').textContent = t;
+const NB = 5;
+const NOMS = ['DO','DO#','RÉ','RÉ#','MI','FA','FA#','SOL','SOL#','LA','LA#','SI'];
+const midiName = m => NOMS[m % 12] + (Math.floor(m / 12) - 1);
+const clamp01 = x => Math.max(0, Math.min(1, x));
+const HINT = { eyes: 'ouvrez et fermez les yeux', head: 'bougez la tête', lhand: 'montrez la main gauche', rhand: 'montrez la main droite' };
+
+// ── Pont OSC / MIDI du serveur local (WebSocket) ──
+const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+const WS_URL = LOCAL ? 'ws://' + location.host + '/ws' : 'ws://localhost:8805/ws';
+let ws = null;
+function connectWS() {
+  ws = new WebSocket(WS_URL);
+  ws.onopen = () => { $('wsS').textContent = 'OK'; pushDest(); refreshPorts(); };
+  ws.onclose = () => { $('wsS').textContent = LOCAL ? 'coupée' : 'absent (serveur local non lancé : OSC indisponible)'; refreshPorts(); setTimeout(connectWS, LOCAL ? 1000 : 4000); };
+  ws.onmessage = e => { try { const m = JSON.parse(e.data); if (m.type === 'dest') { $('oHost').value = m.host; $('oPort').value = m.port; $('oAddr').value = m.address; } } catch (_) {} };
+}
+function pushDest() {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'dest', host: $('oHost').value.trim(), port: +$('oPort').value, address: $('oAddr').value.trim() }));
+}
+for (const id of ['oHost', 'oPort', 'oAddr']) $(id).onchange = pushDest;
+
+// ── Grille d'accords commune ──
+const LROOT = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const FROOT = { DO: 0, RE: 2, 'RÉ': 2, MI: 4, FA: 5, SOL: 7, LA: 9, SI: 11 };
+const MAJ = [0, 4, 7], MIN = [0, 3, 7];
+const QUAL = { '': MAJ, M: MAJ, maj: MAJ, m: MIN, min: MIN, '-': MIN,
+  '7': [0, 4, 7, 10], maj7: [0, 4, 7, 11], M7: [0, 4, 7, 11], Maj7: [0, 4, 7, 11], 'Δ': [0, 4, 7, 11],
+  m7: [0, 3, 7, 10], min7: [0, 3, 7, 10], '-7': [0, 3, 7, 10], mM7: [0, 3, 7, 11],
+  dim: [0, 3, 6], '°': [0, 3, 6], dim7: [0, 3, 6, 9], '°7': [0, 3, 6, 9], m7b5: [0, 3, 6, 10], 'ø': [0, 3, 6, 10],
+  aug: [0, 4, 8], '+': [0, 4, 8], sus2: [0, 2, 7], sus4: [0, 5, 7], sus: [0, 5, 7],
+  '6': [0, 4, 7, 9], m6: [0, 3, 7, 9], '9': [0, 4, 7, 10, 2], maj9: [0, 4, 7, 11, 2], m9: [0, 3, 7, 10, 2], add9: [0, 4, 7, 2],
+  '5': [0, 7], PC: [0, 7] };
+function parseRoot(s) {
+  let m = /^(DO|RE|RÉ|MI|FA|SOL|LA|SI)([#b♯♭]?)(.*)$/i.exec(s);
+  if (m) return { pc: FROOT[m[1].toUpperCase()], acc: m[2], rest: m[3] };
+  m = /^([A-G])([#b♯♭]?)(.*)$/.exec(s);
+  if (m) return { pc: LROOT[m[1]], acc: m[2], rest: m[3] };
+  return null;
+}
+const accOf = a => (a === '#' || a === '♯') ? 1 : (a === 'b' || a === '♭') ? -1 : 0;
+function parseChord(tok) {
+  const [main, bass] = tok.split('/');
+  const r = parseRoot(main); if (!r) return null;
+  const q = QUAL[r.rest]; if (!q) return null;
+  const root = ((r.pc + accOf(r.acc)) % 12 + 12) % 12;
+  const pcs = new Set(q.map(x => (root + x) % 12));
+  let bassPc = root;
+  if (bass) { const b = parseRoot(bass); if (!b || b.rest) return null; bassPc = ((b.pc + accOf(b.acc)) % 12 + 12) % 12; pcs.add(bassPc); }
+  return { pcs, bass: bassPc };
+}
+let chords = [], chordIdx = 0;
+function renderCells() {
+  const box = $('cells'); box.innerHTML = '';
+  chords.forEach((c, k) => {
+    const d = document.createElement('div');
+    d.className = 'cell' + (c.pcs ? '' : ' bad') + (k === chordIdx ? ' on' : '');
+    d.textContent = c.name;
+    if (c.pcs) d.onclick = () => setChord(k);
+    box.appendChild(d);
+  });
+}
+function parseGrid() {
+  chords = $('grid').value.split(/[\s,|;]+/).filter(Boolean).map(name => { const p = parseChord(name); return { name, pcs: p && p.pcs, bass: p && p.bass }; });
+  chordIdx = Math.max(0, chords.findIndex(c => c.pcs));
+  try { localStorage.setItem('clindoeil-multi-grille', $('grid').value); } catch (e) {}
+  resetAll(); renderCells();
+}
+function setChord(k) { chordIdx = k; resetAll(); renderCells(); }
+function nextChord() {
+  const n = chords.length; if (!n) return;
+  for (let s = 1; s <= n; s++) { const k = (chordIdx + s) % n; if (chords[k].pcs) { setChord(k); return; } }
+}
+function resetAll() { for (const p of players) { releaseNote(p); p.lastAudioN = -1; p.lastSent = -1; } }
+
+// ── Joueurs ──
+const players = [];
+const DEF_SRC = ['eyes', 'head', 'lhand', 'rhand', 'head'], DEF_REG = [0, 1, 2, 1, 2];
+const SCALES = { chrom: [0,1,2,3,4,5,6,7,8,9,10,11], M: [0,2,4,5,7,9,11], mh: [0,2,3,5,7,8,11], Penta: [0,2,4,7,9], PentaMin: [0,3,5,7,10], Myx: [0,2,4,5,7,9,10], Dor: [0,2,3,5,7,9,10] };
+let cams = [];   // caméras détectées
+let fileset = null, paused = false;
+const delegates = { face: 'GPU', hand: 'GPU', pose: 'GPU' };
+const makePose = del => PoseLandmarker.createFromOptions(fileset, { baseOptions: { modelAssetPath: './pose_landmarker_lite.task', delegate: del }, runningMode: 'VIDEO', numPoses: NB });
+const makeFace = (del, n = 1) => FaceLandmarker.createFromOptions(fileset, { baseOptions: { modelAssetPath: './face_landmarker.task', delegate: del }, outputFaceBlendshapes: true, runningMode: 'VIDEO', numFaces: n });
+const makeHand = (del, n = 2) => HandLandmarker.createFromOptions(fileset, { baseOptions: { modelAssetPath: './hand_landmarker.task', delegate: del }, runningMode: 'VIDEO', numHands: n });
+async function build(make, kind) {
+  try { const m = await make(delegates[kind]); return m; }
+  catch (e) { if (delegates[kind] === 'GPU') { delegates[kind] = 'CPU'; return make('CPU'); } throw e; }
+}
+
+function makePlayer(n) {
+  const root = document.getElementById('tpl').content.firstElementChild.cloneNode(true);
+  document.getElementById('players').appendChild(root);
+  const q = c => root.querySelector('.' + c);
+  const p = { n, root, q, video: q('vd'), cv: q('vd') && root.querySelector('canvas'), active: false, stream: null, faceLm: null, handLm: null, loading: false,
+    headC: null, dot: null, scoreL: 0, scoreR: 0, gazeX: 0, cOpen: 0.15, latest: null, lastFlowT: 0, lastSent: -1, lastT: -1, lastDet: 0,
+    noteOn: false, lastN: 1, lastV: [], lastCh: n, lastAudioN: -1, gzSince: null, gzArmed: true, lost: 0, tr: null, person: null, stTxt: '' };
+  p.ctx = p.cv.getContext('2d');
+  q('nm').textContent = 'Joueur ' + n;
+  q('src').value = DEF_SRC[n - 1]; q('reg').value = DEF_REG[n - 1]; q('ch').value = n;
+  NOMS.forEach((nm, k) => { for (const c of ['mminN', 'mmaxN']) { const o = document.createElement('option'); o.value = k; o.textContent = nm; q(c).appendChild(o); } const o2 = document.createElement('option'); o2.value = k; o2.textContent = nm; q('mroot').appendChild(o2); });
+  for (let oc = 1; oc <= 5; oc++) for (const c of ['mminO', 'mmaxO']) { const o = document.createElement('option'); o.value = oc; o.textContent = oc; q(c).appendChild(o); }
+  q('mminO').value = 3; q('mmaxO').value = 4;
+  q('act').onchange = () => setActive(p, q('act').checked);
+  q('src').onchange = () => applySrc(p);
+  q('play').onchange = () => { q('chordOpts').hidden = q('play').value !== 'chords'; q('scaleOpts').hidden = q('play').value === 'chords'; releaseNote(p); p.lastAudioN = -1; p.lastSent = -1; ensureModels(p); };
+  q('cg').onchange = () => ensureModels(p);
+  q('axis').onchange = () => { releaseNote(p); p.lastAudioN = -1; p.lastSent = -1; };
+  q('amp').oninput = () => { q('ampV').textContent = (+q('amp').value).toFixed(1).replace('.', ',') + '×'; };
+  q('recenter').onclick = () => { p.headC = null; };
+  q('assign').onclick = () => { armed = p; };
+  for (const c of ['reg', 'oct', 'mscale', 'mroot', 'mminN', 'mminO', 'mmaxN', 'mmaxO', 'ch']) q(c).onchange = () => { releaseNote(p); p.lastAudioN = -1; p.lastSent = -1; };
+  q('cam').onchange = async () => { if (p.active) { try { await openCam(p, q('cam').value); } catch (e) { setSt(p, 'caméra indisponible'); } } };
+  players.push(p); applySrc(p);
+  return p;
+}
+const setSt = (p, t) => { p.q('st').textContent = t; };
+const src = p => p.q('src').value;
+const isChords = p => p.q('play').value === 'chords';
+const axisNow = p => src(p) === 'eyes' ? 'v' : p.q('axis').value;
+const needFace = p => src(p) === 'eyes' || src(p) === 'head' || (isChords(p) && p.q('cg').value !== 'off');
+const needHand = p => src(p) === 'lhand' || src(p) === 'rhand';
+function applySrc(p) {
+  const s = src(p), eyes = s === 'eyes';
+  p.q('axisRow').hidden = eyes; p.q('ampRow').hidden = eyes; p.q('recenter').hidden = s !== 'head';
+  p.headC = null; p.dot = null; releaseNote(p); p.lastAudioN = -1; p.lastSent = -1; p.latest = null;
+  if (p.active) { setSt(p, HINT[s]); ensureModels(p); }
+}
+async function ensureModels(p) {
+  if (amb) return ensureAmb();
+  if (!fileset || p.loading || !p.active) return;
+  p.loading = true;
+  try {
+    if (needFace(p) && !p.faceLm) { setSt(p, 'chargement du modèle visage…'); p.faceLm = await build(makeFace, 'face'); }
+    if (needHand(p) && !p.handLm) { setSt(p, 'chargement du modèle main…'); p.handLm = await build(makeHand, 'hand'); }
+    setSt(p, HINT[src(p)]);
+  } catch (err) { setSt(p, 'erreur : ' + (err && err.message || err)); }
+  p.loading = false;
+}
+
+// ── Caméras ──
+async function listCams() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+  cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  for (const p of players) {
+    const sel = p.q('cam'), prev = sel.value; sel.innerHTML = '';
+    cams.forEach((d, k) => { const o = document.createElement('option'); o.value = d.deviceId; o.textContent = d.label || ('Caméra ' + (k + 1)); sel.appendChild(o); });
+    if (!cams.length) { const o = document.createElement('option'); o.value = ''; o.textContent = 'Aucune caméra'; sel.appendChild(o); }
+    const cur = p.stream && p.stream.getVideoTracks()[0], curId = cur && cur.getSettings().deviceId;
+    const want = curId || prev || (cams[(p.n - 1) % Math.max(1, cams.length)] || {}).deviceId;
+    if (want && [...sel.options].some(o => o.value === want)) sel.value = want;
+  }
+  const as = $('acam'), aprev = as.value; as.innerHTML = '';
+  cams.forEach((d, k) => { const o = document.createElement('option'); o.value = d.deviceId; o.textContent = d.label || ('Caméra ' + (k + 1)); as.appendChild(o); });
+  if (!cams.length) { const o = document.createElement('option'); o.value = ''; o.textContent = 'Aucune caméra'; as.appendChild(o); }
+  const ac = aStream && aStream.getVideoTracks()[0], acId = ac && ac.getSettings().deviceId, aw = acId || aprev;
+  if (aw && [...as.options].some(o => o.value === aw)) as.value = aw;
+}
+async function openCam(p, id) {
+  if (p.stream) p.stream.getTracks().forEach(t => t.stop());
+  const c = id ? { deviceId: { exact: id } } : { facingMode: 'user' };
+  p.stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, ...c } });
+  p.video.srcObject = p.stream; await p.video.play();
+  p.lastT = -1;
+  await listCams();
+}
+async function setActive(p, on) {
+  if (amb) {
+    p.active = on; p.root.classList.toggle('on', on);
+    if (!on) { releaseNote(p); p.latest = null; p.dot = null; p.pos = null; setSt(p, 'inactif'); }
+    await syncAmb(); return;
+  }
+  p.active = on; p.root.classList.toggle('on', on);
+  if (!on) {
+    releaseNote(p); p.latest = null; p.dot = null;
+    if (p.stream) { p.stream.getTracks().forEach(t => t.stop()); p.stream = null; p.video.srcObject = null; }
+    setSt(p, 'inactif'); return;
+  }
+  try {
+    setSt(p, 'caméra…');
+    await openCam(p, p.q('cam').value);
+    setSt(p, HINT[src(p)]); ensureModels(p);
+  } catch (e) { setSt(p, 'caméra refusée : ' + (e && e.message || e)); p.active = false; p.q('act').checked = false; p.root.classList.remove('on'); }
+}
+
+// ── Signaux : yeux, tête, mains (valeur t de 0 à 1) ──
+const sens = (p, t) => clamp01(0.5 + (t - 0.5) * +p.q('amp').value);
+function headSignals(p, lm) {
+  const nose = lm[1], a = lm[234], b = lm[454], top = lm[10], chin = lm[152];
+  const w = Math.abs(b.x - a.x) || 1e-6, ht = Math.abs(chin.y - top.y) || 1e-6;
+  const hx = -((nose.x - (a.x + b.x) / 2) / w), vy = -((nose.y - (top.y + chin.y) / 2) / ht);
+  if (!p.headC) p.headC = { h: hx, v: vy };
+  return { th: sens(p, 0.5 + (hx - p.headC.h) / 0.4), tv: sens(p, 0.5 + (vy - p.headC.v) / 0.24) };
+}
+function handSignals(p, res, band) {
+  if (!res || !res.landmarks) return null;
+  const want = src(p) === 'lhand' ? 'Left' : 'Right';
+  for (let k = 0; k < res.landmarks.length; k++) {
+    const side = res.handednesses && res.handednesses[k] && res.handednesses[k][0].categoryName;
+    if (side !== want) continue;
+    const pt = res.landmarks[k][9], xm = 1 - pt.x;
+    if (band && (xm < band[0] || xm >= band[1])) continue;
+    const bx = band ? (xm - band[0]) / (band[1] - band[0]) : xm;
+    return { th: sens(p, clamp01((bx - 0.1) / 0.8)), tv: sens(p, clamp01((1 - pt.y - 0.15) / 0.7)), x: xm, y: pt.y };
+  }
+  return null;
+}
+const axisDot = (p, th, tv) => axisNow(p) === 'h' ? { x: th, y: 0.5 } : { x: 0.5, y: 1 - tv };
+function openness127(p, c) {
+  if (c < p.cOpen) p.cOpen = c; else if (c < 0.35) p.cOpen += (c - p.cOpen) * 0.0005;
+  const lo = Math.min(p.cOpen + 0.04, 0.3), hi = 0.7;
+  return Math.round(127 * (1 - clamp01((c - lo) / (hi - lo))));
+}
+function gazeChord(p, now) {
+  const m = isChords(p) ? p.q('cg').value : 'off';
+  if (m === 'off') { p.gzSince = null; p.gzArmed = true; return; }
+  const d = m === 'left' ? -p.gazeX : p.gazeX;
+  if (d >= 0.8) { if (p.gzSince === null) p.gzSince = now; else if (p.gzArmed && now - p.gzSince >= 400) { p.gzArmed = false; nextChord(); } }
+  else { p.gzSince = null; if (d <= 0.3) p.gzArmed = true; }
+}
+
+// ── Notes du joueur ──
+const noteOf = (p, c) => (+p.q(c + 'O').value + 1) * 12 + +p.q(c + 'N').value;
+function bassNote(p) { const c = chords[chordIdx]; return isChords(p) && +p.q('reg').value === 0 && c && c.pcs ? 36 + c.bass : -1; }
+function noteList(p) {
+  const out = [];
+  if (isChords(p)) {
+    const c = chords[chordIdx]; if (!c || !c.pcs) return [];
+    const lo = 36 + c.bass + 12 * +p.q('reg').value, hi = lo + 12 * +p.q('oct').value;
+    for (let n = lo; n <= hi; n++) if (c.pcs.has(n % 12)) out.push(n);
+  } else {
+    let lo = Math.max(0, Math.min(127, noteOf(p, 'mmin'))), hi = Math.max(0, Math.min(127, noteOf(p, 'mmax')));
+    if (lo > hi) [lo, hi] = [hi, lo];
+    const iv = SCALES[p.q('mscale').value], root = +p.q('mroot').value;
+    for (let n = lo; n <= hi; n++) if (iv.includes(((n - root) % 12 + 12) % 12)) out.push(n);
+  }
+  return out;
+}
+const voicesOf = (p, n) => n === bassNote(p) ? [n - 12, n] : [n];
+const noteFor = (p, v) => { const l = noteList(p); return l.length ? l[Math.round(v / 127 * (l.length - 1))] : -1; };
+
+// ── Sorties ──
+const GAIN_MAKEUP_PIANO = 5.01;
+let piano = null, pianoGain = null, reverb = null, pianoReady = false;
+function initPiano() {
+  if (piano || !window.Tone) return;
+  pianoGain = new Tone.Gain(+$('vol').value * GAIN_MAKEUP_PIANO).toDestination();
+  reverb = new Tone.Reverb({ decay: 2.2, preDelay: 0.01 }); reverb.wet.value = +$('rev').value; reverb.connect(pianoGain); reverb.generate();
+  piano = new Tone.Sampler({ urls: { C4: 'piano-C4.mp3', 'D#4': 'piano-Ds4.mp3', 'F#4': 'piano-Fs4.mp3', A4: 'piano-A4.mp3' }, baseUrl: './', attack: 0, release: 0.7,
+    onload: () => { pianoReady = true; }, onerror: e => console.error('Chargement du piano impossible', e) }).connect(reverb);
+}
+for (const ev of ['pointerdown', 'keydown', 'touchstart']) window.addEventListener(ev, () => { if (window.Tone) Tone.start(); }, { passive: true });
+$('rev').oninput = () => { const x = +$('rev').value; $('revV').textContent = Math.round(x * 100) + ' %'; if (reverb) reverb.wet.value = x; };
+$('vol').oninput = () => { const x = +$('vol').value; $('volV').textContent = x.toFixed(2); if (pianoGain) pianoGain.gain.value = x * GAIN_MAKEUP_PIANO; };
+function audioUpdate(p, v) {
+  if ($('out').value !== 'audio' || !pianoReady) return;
+  const n = noteFor(p, v); if (n < 0 || n === p.lastAudioN) return;
+  p.lastAudioN = n; p.q('val').textContent = midiName(n);
+  for (const m of voicesOf(p, n)) piano.triggerAttackRelease(440 * Math.pow(2, (m - 69) / 12), 0.55, undefined, 1);
+}
+let midiAccess = null;
+const mval = (el, d) => Math.max(0, Math.round(+el.value) || d || 0);
+function refreshPorts() {
+  const sel = $('mport'), prev = sel.value; sel.innerHTML = '';
+  const add = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); };
+  if (ws && ws.readyState === 1) add('srv', 'SEB-CLINDOEIL (port virtuel, serveur local)');
+  if (midiAccess) for (const o of midiAccess.outputs.values()) add('wm:' + o.id, o.name);
+  if (!sel.options.length) add('', 'Aucun port disponible');
+  if (midiAccess) $('mportS').textContent = sel.value ? '' : '(aucun port : Mac = activez le pilote IAC ; Windows = loopMIDI)';
+  if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+}
+async function initWebMidi() {
+  if (midiAccess) return;
+  if (!navigator.requestMIDIAccess) { $('mportS').textContent = '(Web MIDI absent de ce navigateur)'; return; }
+  try { midiAccess = await navigator.requestMIDIAccess(); midiAccess.onstatechange = refreshPorts; $('mportS').textContent = ''; }
+  catch (e) { $('mportS').textContent = '(accès MIDI refusé)'; }
+  refreshPorts();
+}
+function midiReady() {
+  const pt = $('mport').value;
+  if (pt === 'srv') return !!(ws && ws.readyState === 1);
+  if (pt.startsWith('wm:')) return !!(midiAccess && midiAccess.outputs.get(pt.slice(3)));
+  return false;
+}
+function midiOut({ kind, on, ch, n, v }) {
+  const pt = $('mport').value;
+  if (pt === 'srv') ws.send(JSON.stringify({ type: 'midi', kind, on, ch, n, v }));
+  else midiAccess.outputs.get(pt.slice(3)).send([(kind === 'cc' ? 0xB0 : (on ? 0x90 : 0x80)) | ((ch - 1) & 15), n & 127, v & 127]);
+}
+function releaseNote(p) {
+  if (p.noteOn && midiReady()) for (const m of p.lastV) midiOut({ kind: 'note', on: false, ch: p.lastCh, n: m, v: 0 });
+  p.noteOn = false;
+}
+function sendMidi(p, v) {
+  const ch = Math.min(16, Math.max(1, mval(p.q('ch'), p.n)));
+  if ($('mkind').value === 'cc') {
+    if (v === p.lastSent) return;
+    if (midiReady()) { midiOut({ kind: 'cc', ch, n: mval($('mn')), v }); p.lastSent = v; }
+    p.q('val').textContent = v;
+  } else {
+    const n = noteFor(p, v); if (n < 0) return;
+    if (p.noteOn && n === p.lastN && ch === p.lastCh) return;
+    if (midiReady()) {
+      if (p.noteOn) for (const m of p.lastV) midiOut({ kind: 'note', on: false, ch: p.lastCh, n: m, v: 0 });
+      const vs = voicesOf(p, n);
+      for (const m of vs) midiOut({ kind: 'note', on: true, ch, n: m, v: 100 });
+      p.lastCh = ch; p.lastN = n; p.lastV = vs; p.noteOn = true;
+    }
+    p.q('val').textContent = midiName(n);
+  }
+}
+function rawSend(p, v) {
+  const o = $('out').value;
+  p.q('barV').style.width = (v / 127 * 100) + '%';
+  if (o === 'audio') return audioUpdate(p, v);
+  if (o === 'midi') return sendMidi(p, v);
+  if (v === p.lastSent) return;
+  p.q('val').textContent = v;
+  if (ws && ws.readyState === 1) { ws.send(JSON.stringify({ type: 'v', v, p: p.n })); p.lastSent = v; }
+}
+function updateOut() {
+  const o = $('out').value, midi = o === 'midi', audio = o === 'audio';
+  $('mportRow').hidden = !midi; $('mkindRow').hidden = !midi; $('mnRow').hidden = !midi || $('mkind').value !== 'cc';
+  $('volRow').hidden = !audio; $('revRow').hidden = !audio; $('oscOpts').hidden = o !== 'osc'; $('connRow').hidden = o !== 'osc';
+  for (const p of players) p.q('chRow').hidden = !midi;
+  if (midi) initWebMidi();
+  resetAll();
+}
+$('out').onchange = updateOut; $('mkind').onchange = updateOut; $('mport').onfocus = () => resetAll();
+$('flow').oninput = () => { const f = +$('flow').value; $('flowV').textContent = f ? f + ' ms' : 'libre'; };
+$('pause').onclick = () => {
+  paused = !paused; $('pause').textContent = paused ? '▶ Reprise' : '⏸ Pause'; $('pause').classList.toggle('on', paused);
+  for (const p of players) p.latest = null;
+  if (paused) resetAll();
+};
+// Flux : un message au plus tous les X ms et par joueur (0 = libre)
+setInterval(() => {
+  if (paused) return;
+  const now = performance.now(), fl = +$('flow').value;
+  for (const p of players) {
+    if (!p.active || p.latest === null || now - p.lastFlowT < fl) continue;
+    const v = p.latest; p.latest = null; p.lastFlowT = now; rawSend(p, v);
+  }
+}, 5);
+
+// ── Détection et dessin ──
+async function fallbackCPU(p, kind) {
+  p.loading = true;
+  try { delegates[kind] = 'CPU'; if (kind === 'face') p.faceLm = await makeFace('CPU'); else p.handLm = await makeHand('CPU'); } finally { p.loading = false; }
+}
+function applyFace(p, now, bs, lm) {
+  const s = src(p), get = nm => (bs.categories.find(c => c.categoryName === nm) || {}).score || 0;
+  p.scoreL = get('eyeBlinkLeft'); p.scoreR = get('eyeBlinkRight');
+  if (Math.max(p.scoreL, p.scoreR) < 0.35) { const g = gazeScores(get); p.gazeX = Math.max(-1, Math.min(1, (g.right - g.left) * 1.6)); gazeChord(p, now); }
+  if (s === 'eyes') { const v = openness127(p, blinkScore(p.scoreL, p.scoreR, 'both')); p.dot = axisDot(p, 0.5, v / 127); return v; }
+  if (s === 'head' && lm) {
+    const hh = headSignals(p, lm), t = axisNow(p) === 'h' ? hh.th : hh.tv; p.dot = axisDot(p, hh.th, hh.tv); return Math.round(127 * t);
+  }
+  return null;
+}
+function applyHand(p, hh) {
+  const t = axisNow(p) === 'h' ? hh.th : hh.tv; p.dot = axisDot(p, hh.th, hh.tv); p.pos = { x: hh.x, y: hh.y };
+  return Math.round(127 * t);
+}
+function detect(p, now) {
+  let v = null;
+  if (p.faceLm && needFace(p)) {
+    let res = null;
+    try { res = p.faceLm.detectForVideo(p.video, now); } catch (e) { if (delegates.face === 'GPU') fallbackCPU(p, 'face'); }
+    const bs = res && res.faceBlendshapes && res.faceBlendshapes[0];
+    if (bs) { const r = applyFace(p, now, bs, res.faceLandmarks && res.faceLandmarks[0]); if (r !== null) v = r; }
+  }
+  if (p.handLm && needHand(p)) {
+    let res = null;
+    try { res = p.handLm.detectForVideo(p.video, now); } catch (e) { if (delegates.hand === 'GPU') fallbackCPU(p, 'hand'); }
+    const hh = handSignals(p, res);
+    if (hh) v = applyHand(p, hh); else p.dot = null;
+  }
+  if (v !== null) p.latest = v;
+}
+
+// ── Caméra d'ambiance : une caméra, des bandes (de gauche à droite en vue miroir), un joueur actif par bande ──
+let ambMode = 'track', aPose = null, aPersons = [], armed = null;
+let amb = false, aStream = null, aFace = null, aHand = null, aLoading = false, aLastT = -1, aLastDet = 0;
+const avd = $('avd'), acv = $('amb'), actx = acv.getContext('2d');
+const activePlayers = () => players.filter(p => p.active);
+function updateBands() {
+  const act = activePlayers(), N = act.length;
+  act.forEach((p, i) => { p.b0 = i / N; p.b1 = (i + 1) / N; if (amb && ambMode === 'bands') setSt(p, HINT[src(p)] + ' — bande ' + (i + 1) + '/' + N); });
+}
+async function openAmb(id) {
+  if (aStream) aStream.getTracks().forEach(t => t.stop());
+  const c = id ? { deviceId: { exact: id } } : { facingMode: 'user' };
+  aStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, ...c } });
+  avd.srcObject = aStream; await avd.play(); aLastT = -1;
+  await listCams();
+}
+function closeAmb() { if (aStream) { aStream.getTracks().forEach(t => t.stop()); aStream = null; avd.srcObject = null; } }
+async function ensureAmb() {
+  if (!fileset || aLoading || !amb) return;
+  const act = activePlayers(); aLoading = true;
+  try {
+    if (ambMode === 'track' && act.length && !aPose) { status('Chargement du modèle corps…'); aPose = await build(makePose, 'pose'); }
+    if (act.some(needFace) && !aFace) { status('Chargement du modèle visage…'); aFace = await build(d => makeFace(d, NB), 'face'); }
+    if (act.some(needHand) && !aHand) { status('Chargement du modèle main…'); aHand = await build(d => makeHand(d, 2 * NB), 'hand'); }
+    status(ambMode === 'track' ? 'Caméra d\'ambiance : cliquez sur chaque personne dans l\'image pour la désigner.' : 'Caméra d\'ambiance : chaque joueur actif occupe une bande de l\'image.');
+  } catch (e) { status('Erreur : ' + (e && e.message || e)); }
+  aLoading = false;
+}
+async function syncAmb() {
+  if (!amb) return;
+  const act = activePlayers();
+  if (act.length && !aStream) { try { await openAmb($('acam').value); } catch (e) { status('Caméra d\'ambiance refusée : ' + (e && e.message || e)); } }
+  if (!act.length) closeAmb();
+  updateBands(); ensureAmb();
+}
+async function fallbackAmb(kind) {
+  aLoading = true;
+  try {
+    delegates[kind] = 'CPU';
+    if (kind === 'face') aFace = await makeFace('CPU', NB); else if (kind === 'hand') aHand = await makeHand('CPU', 2 * NB); else aPose = await makePose('CPU');
+  } finally { aLoading = false; }
+}
+$('ambient').onchange = async () => {
+  amb = $('ambient').checked;
+  $('acamRow').hidden = !amb; $('ambBox').hidden = !amb; $('ambModeRow').hidden = !amb;
+  for (const p of players) {
+    p.q('camRow').hidden = amb; p.q('showcamRow').hidden = amb;
+    if (amb && p.stream) { p.stream.getTracks().forEach(t => t.stop()); p.stream = null; p.video.srcObject = null; }
+    p.dot = null; p.pos = null; p.headC = null; p.tr = null; p.person = null; releaseNote(p); p.latest = null;
+  }
+  armed = null;
+  if (amb) await syncAmb();
+  else {
+    closeAmb();
+    for (const p of activePlayers()) { try { await openCam(p, p.q('cam').value); setSt(p, HINT[src(p)]); ensureModels(p); } catch (e) { setSt(p, 'caméra refusée'); } }
+  }
+};
+$('acam').onchange = async () => { if (amb && aStream) { try { await openAmb($('acam').value); } catch (e) { status('Caméra d\'ambiance indisponible'); } } };
+const COLORS = ['#00e5ff', '#ff9f43', '#3ddc84', '#ff6b9d', '#b388ff'];
+
+// ── Suivi des personnes (corps entier) : chaque joueur est désigné d'un clic, puis suivi où qu'il aille ──
+const vis = (L, i) => (L[i].visibility === undefined ? 1 : L[i].visibility);
+function buildPersons(pres) {
+  if (!pres || !pres.landmarks) return [];
+  return pres.landmarks.map(lm => {
+    const sh = vis(lm, 11) > 0.3 && vis(lm, 12) > 0.3 ? { x: (lm[11].x + lm[12].x) / 2, y: (lm[11].y + lm[12].y) / 2, w: Math.abs(lm[11].x - lm[12].x) } : null;
+    const n = lm[0], raw = sh ? { x: (n.x + sh.x) / 2, y: (n.y + sh.y) / 2 } : { x: n.x, y: n.y };
+    return { lm, sh, c: { x: 1 - raw.x, y: raw.y } };        // c : centre de la personne, en vue miroir
+  });
+}
+// Chaque joueur désigné reprend la personne la plus proche de sa dernière position (association par distance croissante)
+function assignTracks() {
+  const act = activePlayers().filter(p => p.tr), pairs = [];
+  for (const p of act) { p.person = null; aPersons.forEach((per, k) => pairs.push({ p, k, d: Math.hypot(per.c.x - p.tr.x, per.c.y - p.tr.y) })); }
+  pairs.sort((a, b) => a.d - b.d);
+  const usedP = new Set(), usedK = new Set();
+  for (const e of pairs) {
+    if (usedP.has(e.p) || usedK.has(e.k) || e.d > 0.35 + Math.min(0.3, e.p.lost * 0.01)) continue;
+    usedP.add(e.p); usedK.add(e.k); e.p.person = aPersons[e.k]; e.p.tr = { ...aPersons[e.k].c }; e.p.lost = 0;
+  }
+  for (const p of act) if (!usedP.has(p)) p.lost++;
+}
+// Main de la personne : le poignet le plus à gauche (ou à droite) dans l'image miroir, affiné par le modèle main s'il en trouve une juste à côté
+function poseHand(p, per, hres) {
+  const L = per.lm;
+  const w = [15, 16].filter(i => vis(L, i) > 0.3).map(i => ({ i, x: 1 - L[i].x }));
+  if (!w.length) return null;
+  w.sort((a, b) => a.x - b.x);
+  const pk = src(p) === 'lhand' ? w[0] : w[w.length - 1], i = pk.i;
+  let hx = (L[i].x + L[i + 2].x + L[i + 4].x) / 3, hy = (L[i].y + L[i + 2].y + L[i + 4].y) / 3;
+  if (hres && hres.landmarks) {
+    let bd = 0.1, bl = null;
+    for (const lm of hres.landmarks) { const d = Math.hypot(lm[0].x - L[i].x, lm[0].y - L[i].y); if (d < bd) { bd = d; bl = lm; } }
+    if (bl) { hx = bl[9].x; hy = bl[9].y; }
+  }
+  const xm = 1 - hx, sh = per.sh;
+  // mouvement mesuré par rapport au corps : épaules = milieu, bras tendus = extrémités
+  if (sh && sh.w > 0.02) return { th: sens(p, clamp01(0.5 + (xm - (1 - sh.x)) / (2.4 * sh.w))), tv: sens(p, clamp01(0.5 + (sh.y - hy) / (3 * sh.w))), x: xm, y: hy };
+  return { th: sens(p, clamp01((xm - 0.1) / 0.8)), tv: sens(p, clamp01((1 - hy - 0.15) / 0.7)), x: xm, y: hy };
+}
+function detectTrack(p, now, fres, hres) {
+  p.pos = null; const per = p.person; if (!per) return;
+  p.pos = per.c; let v = null;
+  if (needFace(p) && fres && fres.faceLandmarks) {
+    const n = per.lm[0]; let best = -1, bd = 0.12;
+    fres.faceLandmarks.forEach((lm, k) => { const d = Math.hypot(lm[1].x - n.x, lm[1].y - n.y); if (d < bd) { bd = d; best = k; } });
+    if (best >= 0) {
+      const bs = fres.faceBlendshapes && fres.faceBlendshapes[best];
+      if (bs) { const r = applyFace(p, now, bs, fres.faceLandmarks[best]); if (r !== null) v = r; }
+    }
+  }
+  if (needHand(p)) { const hh = poseHand(p, per, hres); if (hh) v = applyHand(p, hh); else p.dot = null; }
+  if (v !== null) p.latest = v;
+}
+function armTarget() { return armed && armed.active ? armed : activePlayers().find(p => !p.tr) || null; }
+function refreshAmbSt() {
+  const act = activePlayers(), tgt = armTarget();
+  $('ambHint').textContent = ambMode === 'track'
+    ? (tgt ? 'Cliquez sur la personne qui est le joueur ' + tgt.n + ' (dans l\'image ci-dessous).' : 'Tous les joueurs actifs sont désignés. Bouton « Désigner » d\'un joueur pour le réattribuer.')
+    : 'Zones : chaque joueur actif occupe une bande, de gauche à droite.';
+  for (const p of players) {
+    const show = amb && ambMode === 'track' && p.active;
+    p.q('assign').hidden = !show; p.q('assign').style.outline = (show && tgt === p) ? '2px solid #00e5ff' : '';
+    if (!amb || ambMode !== 'track' || !p.active) continue;
+    const t = !p.tr ? 'à désigner dans l\'image' : p.person ? HINT[src(p)] + ' — suivi' : (p.lost > 45 ? 'perdu : désignez-le à nouveau' : 'recherche…');
+    if (p.stTxt !== t) { p.stTxt = t; setSt(p, t); }
+  }
+}
+acv.addEventListener('pointerdown', e => {
+  if (!amb || ambMode !== 'track') return;
+  const r = acv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+  let best = null, bd = 0.3;
+  for (const per of aPersons) { let d = 9; for (const i of [0, 11, 12, 15, 16, 23, 24]) { const l = per.lm[i]; d = Math.min(d, Math.hypot(1 - l.x - x, l.y - y)); } if (d < bd) { bd = d; best = per; } }
+  const t = armTarget(); if (!best || !t) return;
+  for (const q of players) if (q !== t && q.person === best) { q.tr = null; q.person = null; q.latest = null; }
+  t.tr = { ...best.c }; t.person = best; t.lost = 0; armed = null;
+});
+$('ambmode').onchange = () => {
+  ambMode = $('ambmode').value;
+  for (const p of players) { p.tr = null; p.person = null; p.stTxt = ''; p.latest = null; releaseNote(p); }
+  armed = null; updateBands(); ensureAmb();
+};
+function drawAmb() {
+  const W = acv.width, H = acv.height;
+  if (aStream && avd.readyState >= 2) { actx.save(); actx.translate(W, 0); actx.scale(-1, 1); actx.drawImage(avd, 0, 0, W, H); actx.restore(); }
+  else { actx.fillStyle = '#14161c'; actx.fillRect(0, 0, W, H); }
+  refreshAmbSt();
+  const act = activePlayers(), N = act.length || 1;
+  actx.font = '600 16px -apple-system, system-ui, sans-serif'; actx.textAlign = 'center';
+  if (ambMode === 'bands') {
+    act.forEach((p, i) => {
+      const col = COLORS[p.n - 1];
+      actx.strokeStyle = 'rgba(255,255,255,.5)'; actx.lineWidth = 2;
+      if (i > 0) { actx.beginPath(); actx.moveTo(i / N * W, 0); actx.lineTo(i / N * W, H); actx.stroke(); }
+      actx.fillStyle = col; actx.fillText('Joueur ' + p.n, (i + 0.5) / N * W, 22);
+      if (p.pos) { actx.beginPath(); actx.arc(p.pos.x * W, p.pos.y * H, 12, 0, Math.PI * 2); actx.fillStyle = col; actx.fill(); }
+    });
+    return;
+  }
+  // suivi : chaque personne détectée est marquée ; les joueurs désignés portent leur couleur
+  for (const per of aPersons) {
+    const owner = act.find(p => p.person === per), col = owner ? COLORS[owner.n - 1] : 'rgba(255,255,255,.6)';
+    actx.fillStyle = col;
+    for (const i of [0, 11, 12, 15, 16]) { const l = per.lm[i]; if (vis(per.lm, i) < 0.3) continue; actx.beginPath(); actx.arc((1 - l.x) * W, l.y * H, i === 0 ? 9 : 6, 0, Math.PI * 2); actx.fill(); }
+    actx.fillText(owner ? 'Joueur ' + owner.n : '?', per.c.x * W, Math.max(18, (1 - 0) * per.lm[0].y * H - 22));
+  }
+  for (const p of act) if (p.pos && p.person && (needHand(p))) { actx.beginPath(); actx.arc(p.pos.x * W, p.pos.y * H, 11, 0, Math.PI * 2); actx.fillStyle = COLORS[p.n - 1]; actx.fill(); actx.strokeStyle = '#fff'; actx.lineWidth = 2; actx.stroke(); }
+}
+function detectAmb(p, now, fres, hres) {
+  p.pos = null; let v = null;
+  if (needFace(p) && fres && fres.faceLandmarks) {
+    let best = -1, bd = 9;
+    fres.faceLandmarks.forEach((lm, k) => { const x = 1 - lm[1].x; if (x < p.b0 || x >= p.b1) return; const d = Math.abs(x - (p.b0 + p.b1) / 2); if (d < bd) { bd = d; best = k; } });
+    if (best >= 0) {
+      const lm = fres.faceLandmarks[best], bs = fres.faceBlendshapes && fres.faceBlendshapes[best];
+      p.pos = { x: 1 - lm[1].x, y: lm[1].y };
+      if (bs) { const r = applyFace(p, now, bs, lm); if (r !== null) v = r; }
+    }
+  }
+  if (needHand(p) && hres) {
+    const hh = handSignals(p, hres, [p.b0, p.b1]);
+    if (hh) v = applyHand(p, hh); else p.dot = null;
+  }
+  if (v !== null) p.latest = v;
+}
+function draw(p) {
+  const ctx = p.ctx, W = p.cv.width, H = p.cv.height;
+  if (!amb && p.q('showcam').checked && p.active && p.video.readyState >= 2) { ctx.save(); ctx.translate(W, 0); ctx.scale(-1, 1); ctx.drawImage(p.video, 0, 0, W, H); ctx.restore(); }
+  else { ctx.fillStyle = '#14161c'; ctx.fillRect(0, 0, W, H); }
+  const horiz = axisNow(p) === 'h', m = 24;
+  const a = horiz ? [m, H / 2] : [W / 2, m], b = horiz ? [W - m, H / 2] : [W / 2, H - m];
+  ctx.lineCap = 'round'; ctx.strokeStyle = (!amb && p.q('showcam').checked) ? 'rgba(255,255,255,.75)' : '#3a3f4d'; ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.lineWidth = 2;
+  for (let k = 0; k <= 8; k++) {
+    const x = a[0] + (b[0] - a[0]) * k / 8, y = a[1] + (b[1] - a[1]) * k / 8, l = k % 4 === 0 ? 14 : 8;
+    ctx.beginPath(); if (horiz) { ctx.moveTo(x, y - l); ctx.lineTo(x, y + l); } else { ctx.moveTo(x - l, y); ctx.lineTo(x + l, y); } ctx.stroke();
+  }
+  if (!p.dot || !p.active) return;
+  const px = horiz ? m + p.dot.x * (W - 2 * m) : W / 2, py = horiz ? H / 2 : m + p.dot.y * (H - 2 * m);
+  ctx.beginPath(); ctx.arc(px, py, 14, 0, Math.PI * 2); ctx.fillStyle = '#00e5ff'; ctx.fill();
+}
+function frame() {
+  const now = performance.now();
+  if (amb) {
+    if (aStream && !aLoading && avd.readyState >= 2 && avd.currentTime !== aLastT && now - aLastDet >= 30) {
+      aLastT = avd.currentTime; aLastDet = now;
+      const act = activePlayers(); let fres = null, hres = null;
+      if (aFace && act.some(needFace)) { try { fres = aFace.detectForVideo(avd, now); } catch (e) { if (delegates.face === 'GPU') fallbackAmb('face'); } }
+      if (aHand && act.some(needHand)) { try { hres = aHand.detectForVideo(avd, now); } catch (e) { if (delegates.hand === 'GPU') fallbackAmb('hand'); } }
+      if (ambMode === 'track') {
+        let pres = null;
+        if (aPose) { try { pres = aPose.detectForVideo(avd, now); } catch (e) { if (delegates.pose === 'GPU') fallbackAmb('pose'); } }
+        aPersons = buildPersons(pres); assignTracks();
+        for (const p of act) detectTrack(p, now, fres, hres);
+      } else for (const p of act) detectAmb(p, now, fres, hres);
+    }
+    drawAmb();
+  }
+  for (const p of players) {
+    if (!amb && p.active && !p.loading && p.video.readyState >= 2 && p.video.currentTime !== p.lastT && now - p.lastDet >= 30) {
+      p.lastT = p.video.currentTime; p.lastDet = now; detect(p, now);
+    }
+    draw(p);
+  }
+  requestAnimationFrame(frame);
+}
+
+// ── Clavier / toucher : accord suivant ──
+document.body.tabIndex = -1; try { window.focus(); document.body.focus(); } catch (e) {}
+document.addEventListener('change', e => { if (e.target.tagName === 'SELECT') e.target.blur(); });
+document.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'touch' && !e.target.closest('button, input, select, textarea, a, label, .cell, canvas')) nextChord();
+});
+window.addEventListener('keydown', e => {
+  if (e.code === 'Space' && !e.metaKey && !e.ctrlKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test((e.target.tagName || ''))) { e.preventDefault(); if (!e.repeat) nextChord(); }
+});
+
+// ── Démarrage ──
+for (let n = 1; n <= NB; n++) makePlayer(n);
+try { const g = localStorage.getItem('clindoeil-multi-grille'); if (g) $('grid').value = g; } catch (e) {}
+$('grid').oninput = parseGrid; parseGrid();
+if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', () => listCams().catch(() => {}));
+initPiano(); updateOut(); connectWS();
+window.__m = { get amb() { return amb; }, get ambMode() { return ambMode; }, buildPersons, assignTracks, detectTrack, poseHand, set aPersons(x) { aPersons = x; }, get aPersons() { return aPersons; }, armTarget, detectAmb, updateBands, activePlayers, players, setActive, noteList, noteFor, nextChord, headSignals, handSignals, axisDot, detect, get cams() { return cams; } };
+(async () => {
+  try {
+    status('Chargement du moteur…');
+    fileset = await FilesetResolver.forVisionTasks('.');
+    await listCams();
+    status('Cochez un joueur pour activer sa caméra.');
+    // 1er joueur actif d'emblée
+    players[0].q('act').checked = true; await setActive(players[0], true);
+  } catch (e) { status('Erreur : ' + (e && e.message || e)); }
+})();
+frame();
+</script>
+</body>
+</html>
