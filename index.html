@@ -356,22 +356,31 @@ const noteFor = (p, v) => { const l = noteList(p); return l.length ? l[Math.roun
 
 // ── Sorties ──
 const GAIN_MAKEUP_PIANO = 5.01;
-let piano = null, pianoGain = null, reverb = null, pianoReady = false;
+let pianoGain = null, reverb = null, revTone = null, revOut = null;
+// Un piano et un panoramique par joueur : chacun sonne du côté où il se trouve
 function initPiano() {
-  if (piano || !window.Tone) return;
+  if (pianoGain || !window.Tone) return;
   pianoGain = new Tone.Gain(+$('vol').value * GAIN_MAKEUP_PIANO).toDestination();
-  reverb = new Tone.Reverb({ decay: 2.2, preDelay: 0.01 }); reverb.wet.value = +$('rev').value; reverb.connect(pianoGain); reverb.generate();
-  piano = new Tone.Sampler({ urls: { C4: 'piano-C4.mp3', 'D#4': 'piano-Ds4.mp3', 'F#4': 'piano-Fs4.mp3', A4: 'piano-A4.mp3' }, baseUrl: './', attack: 0, release: 0.7,
-    onload: () => { pianoReady = true; }, onerror: e => console.error('Chargement du piano impossible', e) }).connect(reverb);
+  // Salle courte et sombre (le piano échantillonné a déjà sa propre résonance) : envoi réglable par le curseur
+  reverb = new Tone.Reverb({ decay: 0.9, preDelay: 0.025 }); reverb.wet.value = 1;
+  revTone = new Tone.Filter(3200, 'lowpass'); revOut = new Tone.Gain(+$('rev').value);
+  reverb.connect(revTone); revTone.connect(revOut); revOut.connect(pianoGain); reverb.generate();
+  for (const p of players) {
+    p.panner = new Tone.Panner(0).connect(pianoGain);
+    p.piano = new Tone.Sampler({ urls: { C4: 'piano-C4.mp3', 'D#4': 'piano-Ds4.mp3', 'F#4': 'piano-Fs4.mp3', A4: 'piano-A4.mp3' }, baseUrl: './', attack: 0, release: 0.7,
+      onload: () => { p.pianoReady = true; }, onerror: e => console.error('Chargement du piano impossible', e) }).connect(p.panner);
+    p.piano.connect(reverb);
+  }
 }
+function setPan(p, x) { if (p.panner) p.panner.pan.rampTo(Math.max(-1, Math.min(1, (x - 0.5) * 1.6)), 0.06); }
 for (const ev of ['pointerdown', 'keydown', 'touchstart']) window.addEventListener(ev, () => { if (window.Tone) Tone.start(); }, { passive: true });
-$('rev').oninput = () => { const x = +$('rev').value; $('revV').textContent = Math.round(x * 100) + ' %'; if (reverb) reverb.wet.value = x; };
+$('rev').oninput = () => { const x = +$('rev').value; $('revV').textContent = Math.round(x * 100) + ' %'; if (revOut) revOut.gain.value = x; };
 $('vol').oninput = () => { const x = +$('vol').value; $('volV').textContent = x.toFixed(2); if (pianoGain) pianoGain.gain.value = x * GAIN_MAKEUP_PIANO; };
 function audioUpdate(p, v) {
-  if ($('out').value !== 'audio' || !pianoReady) return;
+  if ($('out').value !== 'audio' || !p.pianoReady) return;
   const n = noteFor(p, v); if (n < 0 || n === p.lastAudioN) return;
   p.lastAudioN = n; p.q('val').textContent = midiName(n);
-  for (const m of voicesOf(p, n)) piano.triggerAttackRelease(440 * Math.pow(2, (m - 69) / 12), 0.55, undefined, 1);
+  for (const m of voicesOf(p, n)) p.piano.triggerAttackRelease(440 * Math.pow(2, (m - 69) / 12), 0.55, undefined, 1);
 }
 let midiAccess = null;
 const mval = (el, d) => Math.max(0, Math.round(+el.value) || d || 0);
@@ -466,6 +475,7 @@ async function fallbackCPU(p, kind) {
 function applyFace(p, now, bs, lm) {
   const s = src(p), get = nm => (bs.categories.find(c => c.categoryName === nm) || {}).score || 0;
   p.scoreL = get('eyeBlinkLeft'); p.scoreR = get('eyeBlinkRight');
+  if (lm && (s === 'eyes' || s === 'head')) setPan(p, 1 - lm[1].x);
   if (Math.max(p.scoreL, p.scoreR) < 0.35) { const g = gazeScores(get); p.gazeX = Math.max(-1, Math.min(1, (g.right - g.left) * 1.6)); gazeChord(p, now); }
   if (s === 'eyes') { const v = openness127(p, blinkScore(p.scoreL, p.scoreR, 'both')); p.dot = axisDot(p, 0.5, v / 127); return v; }
   if (s === 'head' && lm) {
@@ -474,6 +484,7 @@ function applyFace(p, now, bs, lm) {
   return null;
 }
 function applyHand(p, hh) {
+  setPan(p, hh.x);
   const t = axisNow(p) === 'h' ? hh.th : hh.tv; p.dot = axisDot(p, hh.th, hh.tv); p.pos = { x: hh.x, y: hh.y };
   return Math.round(127 * t);
 }
@@ -596,7 +607,7 @@ function poseHand(p, per, hres) {
 }
 function detectTrack(p, now, fres, hres) {
   p.pos = null; const per = p.person; if (!per) return;
-  p.pos = per.c; let v = null;
+  p.pos = per.c; let v = null; setPan(p, per.c.x);
   if (needFace(p) && fres && fres.faceLandmarks) {
     const n = per.lm[0]; let best = -1, bd = 0.12;
     fres.faceLandmarks.forEach((lm, k) => { const d = Math.hypot(lm[1].x - n.x, lm[1].y - n.y); if (d < bd) { bd = d; best = k; } });
@@ -737,7 +748,7 @@ try { const g = localStorage.getItem('clindoeil-multi-grille'); if (g) $('grid')
 $('grid').oninput = parseGrid; parseGrid();
 if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', () => listCams().catch(() => {}));
 initPiano(); updateOut(); connectWS();
-window.__m = { get amb() { return amb; }, get ambMode() { return ambMode; }, buildPersons, assignTracks, detectTrack, poseHand, set aPersons(x) { aPersons = x; }, get aPersons() { return aPersons; }, armTarget, detectAmb, updateBands, activePlayers, players, setActive, noteList, noteFor, nextChord, headSignals, handSignals, axisDot, detect, get cams() { return cams; } };
+window.__m = { setPan, get amb() { return amb; }, get ambMode() { return ambMode; }, buildPersons, assignTracks, detectTrack, poseHand, set aPersons(x) { aPersons = x; }, get aPersons() { return aPersons; }, armTarget, detectAmb, updateBands, activePlayers, players, setActive, noteList, noteFor, nextChord, headSignals, handSignals, axisDot, detect, get cams() { return cams; } };
 (async () => {
   try {
     status('Chargement du moteur…');
